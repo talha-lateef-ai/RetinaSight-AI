@@ -1,0 +1,13 @@
+{
+    "image_type": "RGB",
+    "resize": "Original",
+    "channels": [
+        "R",
+        "G",
+        "B"
+    ],
+    "bins_per_channel": 32,
+    "feature_count": 96,
+    "normalization": "L1",
+    "status": "candidate_not_originally_confirmed"
+}

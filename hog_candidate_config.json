@@ -1,0 +1,21 @@
+{
+    "image_size": [
+        224,
+        224
+    ],
+    "image_type": "grayscale",
+    "resize_method": "NEAREST",
+    "orientations": 9,
+    "pixels_per_cell": [
+        16,
+        16
+    ],
+    "cells_per_block": [
+        2,
+        2
+    ],
+    "block_norm": "L2-Hys",
+    "transform_sqrt": false,
+    "feature_count": 6084,
+    "status": "candidate_not_originally_confirmed"
+}

@@ -1,0 +1,30 @@
+{
+    "image_size": [
+        224,
+        224
+    ],
+    "image_type": "grayscale",
+    "resize_method": "NEAREST",
+    "distance": [
+        1
+    ],
+    "angles_degrees": [
+        0,
+        45,
+        90,
+        135
+    ],
+    "levels": 256,
+    "symmetric": true,
+    "normed": true,
+    "properties": [
+        "contrast",
+        "dissimilarity",
+        "homogeneity",
+        "energy",
+        "correlation",
+        "ASM"
+    ],
+    "feature_count": 24,
+    "status": "candidate_not_originally_confirmed"
+}
