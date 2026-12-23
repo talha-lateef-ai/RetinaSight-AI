@@ -8,8 +8,9 @@ import json
 import os
 import hashlib
 
+from io import BytesIO
+from PIL import Image, UnidentifiedImageError
 from skimage.feature import hog, graycomatrix, graycoprops
-from PIL import Image
 
 
 # =========================================================
@@ -19,7 +20,8 @@ from PIL import Image
 st.set_page_config(
     page_title="RetinaSight AI",
     page_icon="👁️",
-    layout="wide"
+    layout="wide",
+    initial_sidebar_state="collapsed"
 )
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -31,6 +33,7 @@ BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
 st.markdown("""
 <style>
+
 @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap');
 
 html, body, [class*="css"] {
@@ -44,19 +47,21 @@ html, body, [class*="css"] {
 .block-container {
     max-width: 1250px;
     padding-top: 1.5rem;
+    padding-bottom: 3rem;
 }
 
 .hero {
     background: linear-gradient(120deg, #091b35, #123d61, #087e8b);
-    padding: 45px;
+    padding: 42px;
     border-radius: 22px;
     color: white;
     margin-bottom: 28px;
 }
 
 .hero h1 {
-    font-size: 44px;
+    font-size: 42px;
     font-weight: 800;
+    color: white;
 }
 
 .hero p {
@@ -84,12 +89,19 @@ html, body, [class*="css"] {
     margin-top: 8px;
 }
 
-.info-card {
-    background: white;
-    padding: 22px;
-    border: 1px solid #e4ebf2;
-    border-radius: 16px;
+.section-title {
+    color: #102b46;
+    font-size: 25px;
+    font-weight: 800;
+    margin-top: 30px;
     margin-bottom: 15px;
+}
+
+div[data-testid="stFileUploader"] {
+    background: #ffffff;
+    border: 1px dashed #8ba9bd;
+    border-radius: 14px;
+    padding: 15px;
 }
 
 .result-card {
@@ -99,12 +111,25 @@ html, body, [class*="css"] {
     border-radius: 18px;
 }
 
-.section-title {
-    color: #102b46;
-    font-size: 25px;
-    font-weight: 800;
-    margin-top: 25px;
+.info-card {
+    background: white;
+    border: 1px solid #e4ebf2;
+    padding: 20px;
+    border-radius: 16px;
+    margin-bottom: 12px;
 }
+
+.small-note {
+    color: #718096;
+    font-size: 12px;
+}
+
+.footer {
+    text-align: center;
+    padding: 25px;
+    color: #64748b;
+}
+
 </style>
 """, unsafe_allow_html=True)
 
@@ -121,39 +146,72 @@ def load_model():
         "reconstructed_random_forest.pkl"
     )
 
+    hog_path = os.path.join(
+        BASE_DIR,
+        "hog_candidate_config.json"
+    )
+
+    color_path = os.path.join(
+        BASE_DIR,
+        "color_histogram_candidate_config.json"
+    )
+
+    glcm_path = os.path.join(
+        BASE_DIR,
+        "glcm_candidate_config.json"
+    )
+
+    required_files = [
+        model_path,
+        hog_path,
+        color_path,
+        glcm_path
+    ]
+
+    for path in required_files:
+
+        if not os.path.exists(path):
+            raise FileNotFoundError(
+                f"Required file not found: {os.path.basename(path)}"
+            )
+
     model = joblib.load(model_path)
 
-    with open(
-        os.path.join(BASE_DIR, "hog_candidate_config.json"),
-        "r"
-    ) as f:
+    with open(hog_path, "r") as f:
         hog_config = json.load(f)
 
-    with open(
-        os.path.join(BASE_DIR, "color_histogram_candidate_config.json"),
-        "r"
-    ) as f:
+    with open(color_path, "r") as f:
         color_config = json.load(f)
 
-    with open(
-        os.path.join(BASE_DIR, "glcm_candidate_config.json"),
-        "r"
-    ) as f:
+    with open(glcm_path, "r") as f:
         glcm_config = json.load(f)
 
-    return model, hog_config, color_config, glcm_config
+    return (
+        model,
+        hog_config,
+        color_config,
+        glcm_config
+    )
 
 
 # =========================================================
 # 4. FEATURE EXTRACTION
 # =========================================================
 
-def extract_features(image, hog_cfg, color_cfg, glcm_cfg):
+def extract_features(
+    image,
+    hog_cfg,
+    color_cfg,
+    glcm_cfg
+):
 
-    # Convert image to RGB
-    rgb = np.array(image.convert("RGB"))
+    # Convert image into RGB
+    rgb = np.array(
+        image.convert("RGB"),
+        dtype=np.uint8
+    )
 
-    # Convert to grayscale
+    # Convert RGB to grayscale
     gray = cv2.cvtColor(
         rgb,
         cv2.COLOR_RGB2GRAY
@@ -177,13 +235,17 @@ def extract_features(image, hog_cfg, color_cfg, glcm_cfg):
 
         hist = hist / (hist.sum() + 1e-10)
 
-        color_features.extend(hist.tolist())
+        color_features.extend(
+            hist.tolist()
+        )
 
     # -----------------------------------------------------
     # B. IMAGE RESIZING
     # -----------------------------------------------------
 
-    image_size = tuple(glcm_cfg["image_size"])
+    image_size = tuple(
+        glcm_cfg["image_size"]
+    )
 
     resized = cv2.resize(
         gray,
@@ -217,7 +279,9 @@ def extract_features(image, hog_cfg, color_cfg, glcm_cfg):
             prop
         ).ravel()
 
-        glcm_features.extend(values.tolist())
+        glcm_features.extend(
+            values.tolist()
+        )
 
     # -----------------------------------------------------
     # D. HOG: 6084 FEATURES
@@ -238,7 +302,7 @@ def extract_features(image, hog_cfg, color_cfg, glcm_cfg):
     )
 
     # -----------------------------------------------------
-    # E. COMBINE ALL FEATURES
+    # E. COMBINE FEATURES
     # -----------------------------------------------------
 
     features = np.concatenate([
@@ -247,28 +311,31 @@ def extract_features(image, hog_cfg, color_cfg, glcm_cfg):
         np.asarray(hog_features, dtype=np.float64)
     ])
 
+    # Validate feature dimensions
     if len(color_features) != 96:
         raise ValueError(
-            f"Color feature count incorrect: {len(color_features)}"
+            f"Expected 96 color features, got {len(color_features)}"
         )
 
     if len(glcm_features) != 24:
         raise ValueError(
-            f"GLCM feature count incorrect: {len(glcm_features)}"
+            f"Expected 24 GLCM features, got {len(glcm_features)}"
         )
 
     if len(hog_features) != 6084:
         raise ValueError(
-            f"HOG feature count incorrect: {len(hog_features)}"
+            f"Expected 6084 HOG features, got {len(hog_features)}"
         )
 
     if len(features) != 6204:
         raise ValueError(
-            f"Expected 6204 features, got {len(features)}"
+            f"Expected 6204 total features, got {len(features)}"
         )
 
     if not np.isfinite(features).all():
-        raise ValueError("Non-finite feature values detected.")
+        raise ValueError(
+            "Non-finite feature values detected."
+        )
 
     return features.reshape(1, -1)
 
@@ -278,26 +345,31 @@ def extract_features(image, hog_cfg, color_cfg, glcm_cfg):
 # =========================================================
 
 dr_info = {
-    0: (
-        "No DR",
-        "No visible diabetic retinopathy signs."
-    ),
-    1: (
-        "Mild",
-        "Mild non-proliferative diabetic retinopathy."
-    ),
-    2: (
-        "Moderate",
-        "Moderate non-proliferative diabetic retinopathy."
-    ),
-    3: (
-        "Severe",
-        "Severe non-proliferative diabetic retinopathy."
-    ),
-    4: (
-        "Proliferative",
-        "Proliferative diabetic retinopathy."
-    )
+
+    0: {
+        "name": "No DR",
+        "description": "No visible diabetic retinopathy signs."
+    },
+
+    1: {
+        "name": "Mild",
+        "description": "Mild non-proliferative diabetic retinopathy."
+    },
+
+    2: {
+        "name": "Moderate",
+        "description": "Moderate non-proliferative diabetic retinopathy."
+    },
+
+    3: {
+        "name": "Severe",
+        "description": "Severe non-proliferative diabetic retinopathy."
+    },
+
+    4: {
+        "name": "Proliferative",
+        "description": "Proliferative diabetic retinopathy."
+    }
 }
 
 
@@ -306,8 +378,12 @@ dr_info = {
 # =========================================================
 
 st.markdown("""
-<div style="display:flex;justify-content:space-between;
-align-items:center;padding:10px 0 22px 0;">
+<div style="
+display:flex;
+justify-content:space-between;
+align-items:center;
+padding:10px 0 22px 0;
+">
 
 <div style="font-size:23px;font-weight:800;color:#102b46;">
 👁️ RetinaSight <span style="color:#087e8b;">AI</span>
@@ -328,8 +404,12 @@ AI RESEARCH PROTOTYPE
 st.markdown("""
 <div class="hero">
 
-<div style="color:#66e1d0;font-size:12px;
-font-weight:700;letter-spacing:3px;">
+<div style="
+color:#66e1d0;
+font-size:12px;
+font-weight:700;
+letter-spacing:3px;
+">
 INTELLIGENT RETINAL IMAGE ANALYSIS
 </div>
 
@@ -340,7 +420,11 @@ AI-assisted diabetic retinopathy classification
 using retinal fundus image analysis.
 </p>
 
-<div style="color:#aeece4;font-size:13px;margin-top:20px;">
+<div style="
+color:#aeece4;
+font-size:13px;
+margin-top:20px;
+">
 FIVE DR CLASSES &nbsp; • &nbsp;
 MACHINE LEARNING &nbsp; • &nbsp;
 IMAGE FEATURES
@@ -351,8 +435,13 @@ IMAGE FEATURES
 
 
 # =========================================================
-# 8. MODEL PERFORMANCE OVERVIEW
+# 8. MODEL PERFORMANCE
 # =========================================================
+
+st.markdown(
+    '<div class="section-title">Model Performance</div>',
+    unsafe_allow_html=True
+)
 
 c1, c2, c3 = st.columns(3)
 
@@ -391,47 +480,84 @@ left, right = st.columns(
     gap="large"
 )
 
+image = None
+image_hash = None
+uploaded_file = None
+
 with left:
 
-    st.markdown('<div class="info-card">', unsafe_allow_html=True)
-
-    st.subheader("Upload Fundus Image")
+    st.markdown("### Upload Fundus Image")
 
     st.write(
-        "Upload a retinal fundus image in JPG, JPEG or PNG format."
+        "Choose a retinal fundus image in JPG, JPEG or PNG format."
     )
 
+    # File uploader is kept outside HTML wrappers
     uploaded_file = st.file_uploader(
         "Choose retinal image",
-        type=["jpg", "jpeg", "png"]
+        type=["jpg", "jpeg", "png"],
+        key="retinal_image_uploader"
     )
-
-    image = None
-    image_hash = None
 
     if uploaded_file is not None:
 
-        file_bytes = uploaded_file.getvalue()
+        try:
 
-        image_hash = hashlib.sha256(
-            file_bytes
-        ).hexdigest()
+            file_bytes = uploaded_file.getvalue()
 
-        image = Image.open(
-            uploaded_file
-        ).convert("RGB")
+            image_hash = hashlib.sha256(
+                file_bytes
+            ).hexdigest()
 
-        st.image(
-            image,
-            caption="Uploaded Retinal Image",
-            use_container_width=True
+            # Open image safely from uploaded bytes
+            image = Image.open(
+                BytesIO(file_bytes)
+            )
+
+            # Verify image file
+            image.verify()
+
+            # Reopen after verification
+            image = Image.open(
+                BytesIO(file_bytes)
+            ).convert("RGB")
+
+            st.success(
+                "Image uploaded successfully!"
+            )
+
+            st.image(
+                image,
+                caption="Uploaded Retinal Fundus Image",
+                use_container_width=True
+            )
+
+            st.caption(
+                f"Image dimensions: {image.width} × {image.height}"
+            )
+
+            st.caption(
+                f"File size: {len(file_bytes) / (1024 * 1024):.2f} MB"
+            )
+
+        except (
+            UnidentifiedImageError,
+            OSError,
+            ValueError
+        ) as e:
+
+            st.error(
+                f"Unable to read this image: {str(e)}"
+            )
+
+            image = None
+            image_hash = None
+
+    else:
+
+        st.info(
+            "Please select an image to start analysis."
         )
-
-        st.caption(
-            f"Image dimensions: {image.width} × {image.height}"
-        )
-
-    st.markdown('</div>', unsafe_allow_html=True)
 
 
 # =========================================================
@@ -440,21 +566,19 @@ with left:
 
 with right:
 
-    st.markdown('<div class="info-card">', unsafe_allow_html=True)
+    st.markdown("### AI Prediction")
 
-    st.subheader("AI Prediction")
-
-    if uploaded_file is not None:
+    if image is not None:
 
         analyze = st.button(
             "Analyze Retinal Image",
             type="primary",
-            use_container_width=True
+            use_container_width=True,
+            key="analyze_button"
         )
 
         if analyze:
 
-            # Remove previous result before new analysis
             st.session_state.pop(
                 "analysis_result",
                 None
@@ -462,7 +586,9 @@ with right:
 
             try:
 
-                with st.spinner("Analyzing retinal image..."):
+                with st.spinner(
+                    "Extracting features and analyzing image..."
+                ):
 
                     model, hog_cfg, color_cfg, glcm_cfg = load_model()
 
@@ -473,17 +599,32 @@ with right:
                         glcm_cfg
                     )
 
-                    # Actual model prediction
-                    raw_prediction = model.predict(features)[0]
+                    # Check model input dimensions
+                    if hasattr(model, "n_features_in_"):
 
-                    prediction = int(raw_prediction)
+                        if features.shape[1] != model.n_features_in_:
+                            raise ValueError(
+                                "Feature dimensions do not match model input."
+                            )
 
-                    # Class labels
+                    # Predict class
+                    raw_prediction = model.predict(
+                        features
+                    )[0]
+
+                    prediction = int(
+                        raw_prediction
+                    )
+
+                    if prediction not in dr_info:
+                        raise ValueError(
+                            f"Unexpected prediction: {prediction}"
+                        )
+
                     model_classes = [
                         int(c) for c in model.classes_
                     ]
 
-                    # Exact probabilities
                     probabilities = None
 
                     if hasattr(model, "predict_proba"):
@@ -492,13 +633,7 @@ with right:
                             features
                         )[0]
 
-                    if prediction not in dr_info:
-
-                        raise ValueError(
-                            f"Unexpected model class: {prediction}"
-                        )
-
-                    # Save results
+                    # Save result
                     st.session_state["analysis_result"] = {
 
                         "image_hash": image_hash,
@@ -513,50 +648,77 @@ with right:
                             else None
                         ),
 
-                        "feature_count": int(features.shape[1]),
+                        "feature_count": int(
+                            features.shape[1]
+                        ),
 
-                        "feature_min": float(np.min(features)),
+                        "feature_min": float(
+                            np.min(features)
+                        ),
 
-                        "feature_max": float(np.max(features)),
+                        "feature_max": float(
+                            np.max(features)
+                        ),
 
-                        "feature_mean": float(np.mean(features)),
+                        "feature_mean": float(
+                            np.mean(features)
+                        ),
 
-                        "feature_std": float(np.std(features))
+                        "feature_std": float(
+                            np.std(features)
+                        )
                     }
 
             except Exception as e:
 
-                st.error(f"Analysis failed: {str(e)}")
+                st.error(
+                    f"Analysis failed: {str(e)}"
+                )
 
     else:
 
-        st.info("Upload an image to start analysis.")
+        st.info(
+            "Upload a valid retinal image before analysis."
+        )
+
 
     # -----------------------------------------------------
-    # DISPLAY RESULT FOR CURRENT IMAGE ONLY
+    # DISPLAY RESULT
     # -----------------------------------------------------
 
-    result = st.session_state.get("analysis_result")
+    result = st.session_state.get(
+        "analysis_result"
+    )
 
     if (
         result is not None
         and result["image_hash"] == image_hash
+        and image_hash is not None
     ):
 
         prediction = result["prediction"]
 
-        name, description = dr_info[prediction]
+        name = dr_info[prediction]["name"]
+
+        description = dr_info[prediction]["description"]
 
         st.markdown(f"""
         <div class="result-card">
 
-        <div style="color:#527b79;font-size:12px;
-        font-weight:700;">
+        <div style="
+        color:#527b79;
+        font-size:12px;
+        font-weight:700;
+        ">
         MODEL PREDICTION
         </div>
 
-        <div style="font-size:34px;font-weight:800;
-        color:#087e75;">
+        <div style="
+        font-size:32px;
+        font-weight:800;
+        color:#087e75;
+        margin-top:8px;
+        ">
         DR{prediction} — {name}
         </div>
 
@@ -568,133 +730,101 @@ with right:
         """, unsafe_allow_html=True)
 
         st.warning(
-            "This is a model prediction, not a medical diagnosis. "
+            "This is an experimental model prediction, not a medical diagnosis. "
             "The model has limited test performance and is not clinically validated."
         )
 
-        # =================================================
-        # 11. DEBUG PANEL
-        # =================================================
+        # -------------------------------------------------
+        # PROBABILITY DISPLAY
+        # -------------------------------------------------
+
+        probabilities = result["probabilities"]
+
+        if probabilities is not None:
+
+            st.markdown("#### Class Probability Distribution")
+
+            probability_table = pd.DataFrame({
+
+                "Class": [
+                    f"DR{c}"
+                    for c in result["model_classes"]
+                ],
+
+                "Probability": [
+                    float(p)
+                    for p in probabilities
+                ]
+            })
+
+            probability_table["Percentage"] = (
+                probability_table["Probability"] * 100
+            )
+
+            st.dataframe(
+                probability_table[
+                    ["Class", "Percentage"]
+                ].style.format({
+                    "Percentage": "{:.2f}%"
+                }),
+                hide_index=True,
+                use_container_width=True
+            )
+
+            st.bar_chart(
+                probability_table.set_index("Class")[
+                    "Probability"
+                ]
+            )
+
+            st.caption(
+                "Probabilities are model outputs and are not medically "
+                "calibrated confidence scores."
+            )
+
+        # -------------------------------------------------
+        # DEBUG PANEL
+        # -------------------------------------------------
 
         with st.expander(
-            "DEBUG — Model Diagnostic Details",
-            expanded=True
+            "Technical Diagnostics",
+            expanded=False
         ):
 
-            st.write("### Raw Prediction")
+            st.write("**Raw prediction:**", prediction)
 
-            st.code(str(prediction))
+            st.write(
+                "**Model classes:**",
+                result["model_classes"]
+            )
 
-            st.write("### Model Classes")
-
-            st.write(result["model_classes"])
-
-            st.write("### Extracted Feature Count")
-
-            st.write(result["feature_count"])
-
-            st.write("### Feature Summary")
+            st.write(
+                "**Extracted features:**",
+                result["feature_count"]
+            )
 
             st.json({
 
-                "minimum": round(
+                "feature_min": round(
                     result["feature_min"], 6
                 ),
 
-                "maximum": round(
+                "feature_max": round(
                     result["feature_max"], 6
                 ),
 
-                "mean": round(
+                "feature_mean": round(
                     result["feature_mean"], 6
                 ),
 
-                "standard_deviation": round(
+                "feature_std": round(
                     result["feature_std"], 6
                 )
             })
 
-            # ---------------------------------------------
-            # EXACT CLASS PROBABILITIES
-            # ---------------------------------------------
-
-            st.write("### Exact Class Probabilities")
-
-            if result["probabilities"] is not None:
-
-                probability_dict = {
-
-                    f"DR{class_id}": round(
-                        float(probability), 6
-                    )
-
-                    for class_id, probability in zip(
-                        result["model_classes"],
-                        result["probabilities"]
-                    )
-                }
-
-                # Clear numeric display
-                st.json(probability_dict)
-
-                # Table display
-                probability_table = pd.DataFrame({
-
-                    "Class": list(probability_dict.keys()),
-
-                    "Probability": list(
-                        probability_dict.values()
-                    )
-                })
-
-                st.dataframe(
-                    probability_table,
-                    hide_index=True,
-                    use_container_width=True
-                )
-
-                # Highest probability
-                highest_index = int(
-                    np.argmax(result["probabilities"])
-                )
-
-                highest_class = result["model_classes"][
-                    highest_index
-                ]
-
-                st.write("### Highest Probability Class")
-
-                st.success(
-                    f"DR{highest_class}"
-                )
-
-                # Probability bar chart
-                st.bar_chart(
-                    probability_table.set_index("Class")
-                )
-
-            else:
-
-                st.info(
-                    "The loaded model does not support predict_proba()."
-                )
-
-            st.caption(
-                "Probabilities are model outputs, not medically "
-                "calibrated confidence scores."
-            )
-
-    elif uploaded_file is not None:
-
-        st.info(
-            "Click Analyze Retinal Image to generate a new prediction."
-        )
-
-    st.markdown('</div>', unsafe_allow_html=True)
-
 
 # =========================================================
-# 12. DR CLASSIFICATION GUIDE
+# 11. DR CLASSIFICATION GUIDE
 # =========================================================
 
 st.markdown(
@@ -708,18 +838,29 @@ for i, col in enumerate(class_cols):
 
     with col:
 
-        name, description = dr_info[i]
+        name = dr_info[i]["name"]
+
+        description = dr_info[i]["description"]
 
         st.markdown(f"""
-        <div class="info-card" style="min-height:160px;">
+        <div class="info-card" style="min-height:175px;">
 
-        <div style="font-size:25px;font-weight:800;color:#087e91;">
+        <div style="
+        font-size:25px;
+        font-weight:800;
+        color:#087e91;
+        ">
         DR{i}
         </div>
 
-        <b style="color:#17344d;">{name}</b>
+        <b style="color:#17344d;">
+        {name}
+        </b>
 
-        <p style="font-size:12px;color:#718096;">
+        <p style="
+        font-size:12px;
+        color:#718096;
+        ">
         {description}
         </p>
 
@@ -728,7 +869,7 @@ for i, col in enumerate(class_cols):
 
 
 # =========================================================
-# 13. MODEL METHODOLOGY
+# 12. MODEL METHODOLOGY
 # =========================================================
 
 st.markdown(
@@ -741,43 +882,69 @@ with st.expander("View AI Model Details"):
     st.markdown("""
     **Algorithm:** Random Forest Classifier
 
-    **Feature Extraction:**
-
-    - Color Histogram: 96 features
-    - GLCM Texture: 24 features
-    - HOG Structure: 6,084 features
-    - Total: 6,204 features
-
     **Dataset:** FDR26 retinal fundus image dataset.
 
-    **Task:** Five-class diabetic retinopathy classification.
+    **Classification:** Five DR severity classes.
+
+    ### Feature Extraction
+
+    | Feature | Dimensions |
+    |---|---:|
+    | Color Histogram | 96 |
+    | GLCM Texture | 24 |
+    | HOG Structure | 6,084 |
+    | **Total** | **6,204** |
+
+    ### Technologies
+
+    - Python
+    - OpenCV
+    - Scikit-image
+    - NumPy
+    - Scikit-learn
+    - Streamlit
     """)
 
 
 # =========================================================
-# 14. TEST PERFORMANCE
+# 13. TEST PERFORMANCE
 # =========================================================
 
 with st.expander("View Final Test Performance"):
 
-    st.write("Final evaluation results:")
+    st.write("### Random Forest — Test Results")
 
-    st.write("**Test Accuracy:** 36.52%")
+    performance = pd.DataFrame({
 
-    st.write("**Macro F1-score:** 0.3442")
+        "Metric": [
+            "Test Accuracy",
+            "Macro F1-score",
+            "Weighted F1-score",
+            "Test Samples"
+        ],
 
-    st.write("**Weighted F1-score:** 0.3505")
+        "Value": [
+            "36.52%",
+            "0.3442",
+            "0.3505",
+            "460"
+        ]
+    })
 
-    st.write("**Test Samples:** 460")
+    st.dataframe(
+        performance,
+        hide_index=True,
+        use_container_width=True
+    )
 
     st.warning(
-        "DR2 recall was 8.14%, indicating weak detection "
-        "performance for this class."
+        "DR2 recall was 8.14%. This indicates weak detection "
+        "performance for the moderate DR class."
     )
 
 
 # =========================================================
-# 15. ABOUT PROJECT
+# 14. ABOUT PROJECT
 # =========================================================
 
 with st.expander("About RetinaSight AI"):
@@ -785,13 +952,16 @@ with st.expander("About RetinaSight AI"):
     st.markdown("""
     # RetinaSight AI
 
-    **Tagline:** See Beyond the Image.
+    **See Beyond the Image.**
 
-    RetinaSight AI is an academic AI research project
-    for retinal fundus image classification.
+    RetinaSight AI is an academic artificial intelligence
+    research prototype for five-class diabetic retinopathy
+    classification using retinal fundus images.
 
-    It explores machine learning techniques for
-    five-class diabetic retinopathy classification.
+    ### Project Objective
+
+    Explore traditional machine learning methods
+    for automated retinal image classification.
 
     ### Technologies
 
@@ -806,7 +976,7 @@ with st.expander("About RetinaSight AI"):
 
 
 # =========================================================
-# 16. README DOCUMENTATION
+# 15. README DOCUMENTATION
 # =========================================================
 
 with st.expander("README — Project Documentation"):
@@ -818,10 +988,10 @@ with st.expander("README — Project Documentation"):
 
     ### Project Objective
 
-    Explore automated five-class diabetic retinopathy
-    classification using retinal fundus images.
+    Five-class diabetic retinopathy classification
+    using retinal fundus images.
 
-    ### Classes
+    ### Classification Classes
 
     - DR0: No DR
     - DR1: Mild
@@ -835,19 +1005,19 @@ with st.expander("README — Project Documentation"):
     - Gray-Level Co-occurrence Matrix
     - Histogram of Oriented Gradients
 
-    ### Model
+    ### Machine Learning Model
 
     Random Forest Classifier.
 
     ### Limitations
 
-    This research prototype has limited test performance
-    and is not clinically validated.
+    This project is an experimental research prototype.
+    It has limited test performance and is not clinically validated.
     """)
 
 
 # =========================================================
-# 17. MEDICAL DISCLAIMER
+# 16. MEDICAL DISCLAIMER
 # =========================================================
 
 st.markdown("---")
@@ -856,21 +1026,25 @@ st.error("""
 **MEDICAL DISCLAIMER**
 
 RetinaSight AI is an academic research prototype.
+
 It is not a medical device and must not be used for
 diagnosis, treatment decisions, or replacing an eye-care
-professional. Consult a qualified eye-care professional
-for clinical evaluation.
+professional.
+
+Consult a qualified eye-care professional for clinical evaluation.
 """)
 
 
 # =========================================================
-# 18. FOOTER
+# 17. FOOTER
 # =========================================================
 
 st.markdown("""
-<div style="text-align:center;padding:20px;color:#64748b;">
+<div class="footer">
 
-<b style="color:#102b46;">RETINASIGHT AI</b>
+<b style="color:#102b46;">
+RETINASIGHT AI
+</b>
 
 <p>See Beyond the Image.</p>
 
